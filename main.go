@@ -1,0 +1,570 @@
+package main
+
+import (
+	"bufio"
+	"flag"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	gitignore "github.com/sabhiram/go-gitignore"
+)
+
+// options holds CLI options.
+type options struct {
+	all        bool
+	dirsOnly   bool
+	level      int
+	dirsFirst  bool
+	fullPath   bool
+	showPerm   bool
+	showSize   bool
+	human      bool
+	color      bool
+	groupCount int
+	isTerminal bool
+	noReport   bool
+}
+
+type stats struct {
+	dirs  int
+	files int
+	bytes int64
+}
+
+// printEntry handles standard files, directories, and our grouped files.
+type printEntry struct {
+	isDir    bool
+	isGroup  bool
+	name     string
+	ext      string
+	count    int
+	size     int64
+	info     fs.FileInfo
+	fullPath string
+}
+
+func main() {
+	var opt options
+	var showHelp bool
+	var hiddenAlias bool
+
+	flag.BoolVar(&showHelp, "help", false, "Display this help message and exit")
+	flag.BoolVar(&opt.all, "a", false, "Show hidden files (overrides default hiding)")
+	flag.BoolVar(&hiddenAlias, "H", false, "Show hidden files (alias to -a)")
+	flag.BoolVar(&opt.dirsOnly, "d", false, "List directories only")
+	flag.IntVar(&opt.level, "L", -1, "Max display depth of the directory tree")
+	flag.BoolVar(&opt.fullPath, "f", false, "Print the full path prefix for each file")
+	flag.BoolVar(&opt.showPerm, "p", false, "Print the protections for each file")
+	flag.BoolVar(&opt.showSize, "s", false, "Print the size in bytes of each file/dir")
+	flag.BoolVar(&opt.human, "h", false, "Print sizes in human readable form")
+	flag.BoolVar(&opt.color, "c", false, "Use colors (if terminal allows)")
+	flag.IntVar(&opt.groupCount, "g", 6, "Group files by extension if more than <n> files in a directory")
+	flag.BoolVar(&opt.dirsFirst, "dirsfirst", false, "List directories before files")
+	flag.BoolVar(&opt.noReport, "noreport", false, "Turn off file/directory count at end of tree listing")
+
+	// Custom Usage to format help cleanly
+	flag.Usage = func() {
+		fmt.Fprintf(os.Stderr, "Usage: gotree [options] [directory...]\n\nOptions:\n")
+		flag.PrintDefaults()
+	}
+
+	flag.Parse()
+
+	if showHelp {
+		flag.Usage()
+		os.Exit(0)
+	}
+
+	if hiddenAlias {
+		opt.all = true
+	}
+
+	// Check if stdout is a terminal
+	fileInfo, _ := os.Stdout.Stat()
+	opt.isTerminal = (fileInfo.Mode() & os.ModeCharDevice) != 0
+
+	roots := flag.Args()
+	if len(roots) == 0 {
+		roots = []string{"."}
+	}
+
+	for _, root := range roots {
+		st, err := doTree(root, opt)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		}
+		if !opt.noReport {
+			fmt.Printf("\n%d directories, %d files\n", st.dirs, st.files)
+		}
+	}
+}
+
+func doTree(root string, opt options) (stats, error) {
+	var st stats
+
+	// Resolve root printing name
+	displayRoot := root
+	if !opt.fullPath {
+		if base, err := filepath.Abs(root); err == nil {
+			displayRoot = filepath.Base(base)
+		} else {
+			displayRoot = filepath.Base(root)
+		}
+	} else {
+		if abs, err := filepath.Abs(root); err == nil {
+			displayRoot = abs
+		}
+	}
+
+	info, err := os.Lstat(root)
+	if err != nil {
+		return st, err
+	}
+
+	displayLink := displayRoot
+	if opt.isTerminal {
+		displayLink = addColor(displayLink, info, opt)
+		displayLink = addHyperlink(displayLink, root, opt)
+	}
+
+	var meta []string
+	if opt.showPerm {
+		meta = append(meta, modeString(info.Mode()))
+	}
+	if opt.showSize {
+		if opt.human {
+			meta = append(meta, humanizeBytes(info.Size()))
+		} else {
+			meta = append(meta, fmt.Sprintf("%d", info.Size()))
+		}
+	}
+
+	if len(meta) > 0 {
+		displayLink = fmt.Sprintf("%s [%s]", displayLink, strings.Join(meta, " "))
+	}
+
+	fmt.Println(displayLink)
+
+	if opt.level == 0 {
+		return st, nil
+	}
+
+	if !info.IsDir() {
+		st.files++
+		st.bytes += info.Size()
+		return st, nil
+	}
+
+	gitRoot, checkGit := getGitRoot(root)
+	var ignoreMatcher *gitignore.GitIgnore
+	if checkGit {
+		ignoreMatcher = compileIgnores(root, gitRoot)
+	}
+
+	err = walkDir(root, "", 1, opt, &st, ignoreMatcher, gitRoot)
+	return st, err
+}
+
+func walkDir(root, prefix string, depth int, opt options, st *stats, parentMatcher *gitignore.GitIgnore, gitRoot string) error {
+	var ignoreMatcher *gitignore.GitIgnore
+	if gitRoot != "" && parentMatcher != nil {
+		ignoreMatcher = compileIgnores(root, gitRoot)
+	}
+
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "gotree: %s: %v\n", root, err)
+		return nil
+	}
+
+	var files []fs.DirEntry
+	var dirs []fs.DirEntry
+
+	for _, e := range entries {
+		name := e.Name()
+		if !opt.all && strings.HasPrefix(name, ".") {
+			continue
+		}
+		if gitRoot != "" && ignoreMatcher != nil {
+			relPath, _ := filepath.Rel(gitRoot, filepath.Join(root, name))
+			if ignoreMatcher.MatchesPath(relPath) {
+				continue
+			}
+		}
+		if e.IsDir() {
+			dirs = append(dirs, e)
+		} else {
+			if !opt.dirsOnly {
+				files = append(files, e)
+			}
+		}
+	}
+
+	var dirItems []printEntry
+	for _, d := range dirs {
+		info, err := d.Info()
+		if err != nil {
+			continue
+		}
+		dirItems = append(dirItems, printEntry{
+			isDir:    true,
+			name:     d.Name(),
+			info:     info,
+			fullPath: filepath.Join(root, d.Name()),
+		})
+		st.dirs++
+	}
+
+	var fileItems []printEntry
+	// Rule: If > opt.groupCount files, output the count grouped by extensions
+	if len(files) > opt.groupCount {
+		groups := make(map[string][]fs.DirEntry)
+		for _, f := range files {
+			ext := filepath.Ext(f.Name())
+			groups[ext] = append(groups[ext], f)
+		}
+
+		var exts []string
+		for ext := range groups {
+			exts = append(exts, ext)
+		}
+		sort.Strings(exts)
+
+		for _, ext := range exts {
+			// If group has only 1 file, print it as a regular file
+			if len(groups[ext]) == 1 {
+				f := groups[ext][0]
+				info, err := f.Info()
+				if err != nil {
+					continue
+				}
+				fileItems = append(fileItems, printEntry{
+					isDir:    false,
+					name:     f.Name(),
+					info:     info,
+					fullPath: filepath.Join(root, f.Name()),
+				})
+				st.files++
+				st.bytes += info.Size()
+			} else {
+				// Multiple files, group them up
+				var totalSize int64
+				for _, f := range groups[ext] {
+					info, err := f.Info()
+					if err == nil {
+						totalSize += info.Size()
+						st.bytes += info.Size()
+					}
+					st.files++
+				}
+				fileItems = append(fileItems, printEntry{
+					isGroup: true,
+					ext:     ext,
+					count:   len(groups[ext]),
+					size:    totalSize,
+					name:    ext, // use extension for sorting fallback
+				})
+			}
+		}
+	} else {
+		for _, f := range files {
+			info, err := f.Info()
+			if err != nil {
+				continue
+			}
+			fileItems = append(fileItems, printEntry{
+				isDir:    false,
+				name:     f.Name(),
+				info:     info,
+				fullPath: filepath.Join(root, f.Name()),
+			})
+			st.files++
+			st.bytes += info.Size()
+		}
+	}
+
+	var allItems []printEntry
+	// Sort Output respecting `dirsFirst`
+	if opt.dirsFirst {
+		sort.Slice(dirItems, func(i, j int) bool { return strings.ToLower(dirItems[i].name) < strings.ToLower(dirItems[j].name) })
+		sort.Slice(fileItems, func(i, j int) bool { return strings.ToLower(fileItems[i].name) < strings.ToLower(fileItems[j].name) })
+		allItems = append(allItems, dirItems...)
+		allItems = append(allItems, fileItems...)
+	} else {
+		allItems = append(allItems, dirItems...)
+		allItems = append(allItems, fileItems...)
+		sort.Slice(allItems, func(i, j int) bool { return strings.ToLower(allItems[i].name) < strings.ToLower(allItems[j].name) })
+	}
+
+	for i, item := range allItems {
+		last := i == len(allItems)-1
+		branch := "├── "
+		nextPrefix := prefix + "│   "
+		if last {
+			branch = "└── "
+			nextPrefix = prefix + "    "
+		}
+
+		if item.isGroup {
+			line := prefix + branch + formatGroup(item, opt)
+			fmt.Println(line)
+		} else {
+			line := prefix + branch + formatEntry(item.fullPath, item.info, root, false, opt)
+			fmt.Println(line)
+
+			if item.isDir {
+				if opt.level < 0 || depth < opt.level {
+					if err := walkDir(item.fullPath, nextPrefix, depth+1, opt, st, ignoreMatcher, gitRoot); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// Formatting Utilities
+
+func formatEntry(fullPath string, info fs.FileInfo, root string, isRootFile bool, opt options) string {
+	name := info.Name()
+	display := name
+
+	if opt.fullPath {
+		var base string
+		if !isRootFile {
+			base = root
+		}
+		p := fullPath
+		if base != "" {
+			if abs, err := filepath.Abs(fullPath); err == nil {
+				p = abs
+			}
+		}
+		display = p
+	}
+
+	displayLink := display
+	if opt.isTerminal {
+		displayLink = addColor(display, info, opt)
+		displayLink = addHyperlink(displayLink, fullPath, opt)
+	}
+
+	if info.Mode()&os.ModeSymlink != 0 {
+		if target, err := os.Readlink(fullPath); err == nil {
+			displayLink = fmt.Sprintf("%s -> %s", displayLink, target)
+		}
+	}
+
+	var meta []string
+	if opt.showPerm {
+		meta = append(meta, modeString(info.Mode()))
+	}
+	if opt.showSize {
+		if opt.human {
+			meta = append(meta, humanizeBytes(info.Size()))
+		} else {
+			meta = append(meta, fmt.Sprintf("%d", info.Size()))
+		}
+	}
+
+	if len(meta) > 0 {
+		return fmt.Sprintf("%s [%s]", displayLink, strings.Join(meta, " "))
+	}
+	return displayLink
+}
+
+func formatGroup(entry printEntry, opt options) string {
+	ext := entry.ext
+	if ext == "" {
+		ext = "no extension"
+	} else {
+		ext = "*" + ext
+	}
+	display := fmt.Sprintf("%d %s files", entry.count, ext)
+
+	if opt.showSize {
+		var sizeStr string
+		if opt.human {
+			sizeStr = humanizeBytes(entry.size)
+		} else {
+			sizeStr = fmt.Sprintf("%d", entry.size)
+		}
+		display += fmt.Sprintf(" [%s]", sizeStr)
+	}
+
+	if opt.isTerminal && opt.color {
+		// Highlight grouped files distinctively
+		display = "\033[1;33m" + display + "\033[0m" // Bold Yellow
+	}
+	return display
+}
+
+func addHyperlink(text, path string, opt options) string {
+	if !opt.isTerminal {
+		return text
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return text
+	}
+	// OSC 8 Hyperlink capability
+	return fmt.Sprintf("\x1b]8;;file://%s\x1b\\%s\x1b]8;;\x1b\\", abs, text)
+}
+
+func addColor(text string, info fs.FileInfo, opt options) string {
+	if !opt.color || !opt.isTerminal {
+		return text
+	}
+	mode := info.Mode()
+	switch {
+	case mode.IsDir():
+		return "\033[1;34m" + text + "\033[0m" // Bold Blue
+	case mode&os.ModeSymlink != 0:
+		return "\033[1;36m" + text + "\033[0m" // Bold Cyan
+	case mode&0111 != 0:
+		return "\033[1;32m" + text + "\033[0m" // Bold Green (Executable)
+	default:
+		return text
+	}
+}
+
+// Display Metadata Functions
+
+func humanizeBytes(b int64) string {
+	const unit = 1024
+	if b < unit {
+		return fmt.Sprintf("%d B", b)
+	}
+	div, exp := int64(unit), 0
+	for n := b / unit; n >= unit; n /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %cB", float64(b)/float64(div), "KMGTPE"[exp])
+}
+
+func modeString(m fs.FileMode) string {
+	var buf []byte
+	switch {
+	case m.IsDir():
+		buf = append(buf, 'd')
+	case m&os.ModeSymlink != 0:
+		buf = append(buf, 'l')
+	case m&os.ModeSocket != 0:
+		buf = append(buf, 's')
+	case m&os.ModeNamedPipe != 0:
+		buf = append(buf, 'p')
+	case m&os.ModeDevice != 0:
+		if m&os.ModeCharDevice != 0 {
+			buf = append(buf, 'c')
+		} else {
+			buf = append(buf, 'b')
+		}
+	default:
+		buf = append(buf, '-')
+	}
+
+	rwx := []fs.FileMode{0400, 0200, 0100, 0040, 0020, 0010, 0004, 0002, 0001}
+	for i, bit := range rwx {
+		if m&bit != 0 {
+			switch i % 3 {
+			case 0:
+				buf = append(buf, 'r')
+			case 1:
+				buf = append(buf, 'w')
+			case 2:
+				buf = append(buf, 'x')
+			}
+		} else {
+			buf = append(buf, '-')
+		}
+	}
+
+	if m&os.ModeSetuid != 0 {
+		if buf[3] == 'x' {
+			buf[3] = 's'
+		} else {
+			buf[3] = 'S'
+		}
+	}
+	if m&os.ModeSetgid != 0 {
+		if buf[6] == 'x' {
+			buf[6] = 's'
+		} else {
+			buf[6] = 'S'
+		}
+	}
+	if m&os.ModeSticky != 0 {
+		if buf[9] == 'x' {
+			buf[9] = 't'
+		} else {
+			buf[9] = 'T'
+		}
+	}
+	return string(buf)
+}
+
+// Git & Gitignore Implementations
+
+func getGitRoot(path string) (string, bool) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", false
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(abs, ".git")); err == nil {
+			return abs, true
+		}
+		parent := filepath.Dir(abs)
+		if parent == abs {
+			break
+		}
+		abs = parent
+	}
+	return "", false
+}
+
+func compileIgnores(dir string, gitRoot string) *gitignore.GitIgnore {
+	ignoreFile := filepath.Join(dir, ".gitignore")
+	matcher, err := gitignore.CompileIgnoreFile(ignoreFile)
+	if err != nil {
+		return nil
+	}
+	return matcher
+}
+
+func getIgnores(dir string, parentIgnores []string) []string {
+	var ignores []string
+	ignores = append(ignores, parentIgnores...)
+
+	f, err := os.Open(filepath.Join(dir, ".gitignore"))
+	if err == nil {
+		defer f.Close()
+		scanner := bufio.NewScanner(f)
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if line != "" && !strings.HasPrefix(line, "#") {
+				line = strings.TrimSuffix(line, "/")
+				ignores = append(ignores, line)
+			}
+		}
+	}
+	return ignores
+}
+
+func isIgnored(name string, ignores []string) bool {
+	for _, ig := range ignores {
+		if matched, _ := filepath.Match(ig, name); matched {
+			return true
+		}
+		if name == ig {
+			return true
+		}
+	}
+	return false
+}
