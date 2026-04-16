@@ -17,9 +17,13 @@ While this `tree` command supports standard features like directory traversal, d
    Modern terminals support OSC 8 hyperlinks. `tree` automatically wraps every file and directory name in a `file://` URI. You can `Cmd+Click` (Mac) or `Ctrl+Click` (Linux/Windows) directly in your terminal to open files in your default editor or file browser.
 
 4. **Smarter Defaults**
-   Flags are slightly adapted for modern development:
-   * `-h` is used exclusively for *human-readable file sizes* (standard `tree` sometimes maps this differently depending on the version).
-   * Hidden files are hidden by default, but can be revealed using either `-a` or `-H`.
+Flags are slightly adapted for modern development:
+* Sizes are shown by default in human-readable format.
+* Colors are enabled by default in terminals.
+* Hidden files are hidden by default, but can be revealed using either `-a` or `-H`.
+
+5. **Nerd Font Icons (`-n`)**
+Display file and directory icons using Nerd Fonts for a visual, modern look.
 
 ## Installation
 
@@ -33,20 +37,21 @@ go install github.com/akhenakh/tree@latest
 
 Run it in your current directory:
 ```bash
-gotree
+tree
 ```
 
 **Common Options:**
-* `-c` : Enable colored output.
+* `-nc` : Disable colored output.
 * `-g <int>` : Group files by extension if count exceeds `<int>` (default: 6).
-* `-s` : Show file and directory sizes.
-* `-h` : Format sizes in a human-readable format (e.g., KB, MB).
+* `-ns` : Do not show file and directory sizes.
+* `-nh` : Print sizes in raw bytes instead of human-readable format.
+* `-n` : Use Nerd Fonts icons for files and directories.
 * `-a` or `-H` : Show hidden files (and bypass `.gitignore`).
 * `-L <int>` : Limit the depth of the directory tree.
 * `-d` : List directories only.
 * `--help` : View all available flags.
 
-**Example: Detailed, grouped, colored output**
+**Example: Detailed, grouped output with Nerd Font icons**
 ```bash
-gotree -c -s -h -g 10 -L 3
+tree -g 10 -L 3 -n
 ```

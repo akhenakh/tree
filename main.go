@@ -21,9 +21,10 @@ type options struct {
 	dirsFirst  bool
 	fullPath   bool
 	showPerm   bool
-	showSize   bool
-	human      bool
-	color      bool
+	noSize     bool
+	noHuman    bool
+	noColor    bool
+	nerdFont   bool
 	groupCount int
 	isTerminal bool
 	noReport   bool
@@ -59,9 +60,10 @@ func main() {
 	flag.IntVar(&opt.level, "L", -1, "Max display depth of the directory tree")
 	flag.BoolVar(&opt.fullPath, "f", false, "Print the full path prefix for each file")
 	flag.BoolVar(&opt.showPerm, "p", false, "Print the protections for each file")
-	flag.BoolVar(&opt.showSize, "s", false, "Print the size in bytes of each file/dir")
-	flag.BoolVar(&opt.human, "h", false, "Print sizes in human readable form")
-	flag.BoolVar(&opt.color, "c", false, "Use colors (if terminal allows)")
+	flag.BoolVar(&opt.noSize, "ns", false, "Do not print the size in bytes of each file/dir")
+	flag.BoolVar(&opt.noHuman, "nh", false, "Print sizes in raw bytes instead of human readable form")
+	flag.BoolVar(&opt.noColor, "nc", false, "Disable colors")
+	flag.BoolVar(&opt.nerdFont, "n", false, "Use Nerd Fonts icons for files and directories")
 	flag.IntVar(&opt.groupCount, "g", 6, "Group files by extension if more than <n> files in a directory")
 	flag.BoolVar(&opt.dirsFirst, "dirsfirst", false, "List directories before files")
 	flag.BoolVar(&opt.noReport, "noreport", false, "Turn off file/directory count at end of tree listing")
@@ -126,6 +128,11 @@ func doTree(root string, opt options) (stats, error) {
 	}
 
 	displayLink := displayRoot
+	if opt.nerdFont {
+		icon := GetIcon(displayRoot, info)
+		displayLink = icon + " " + displayLink
+	}
+
 	if opt.isTerminal {
 		displayLink = addColor(displayLink, info, opt)
 		displayLink = addHyperlink(displayLink, root, opt)
@@ -135,8 +142,8 @@ func doTree(root string, opt options) (stats, error) {
 	if opt.showPerm {
 		meta = append(meta, modeString(info.Mode()))
 	}
-	if opt.showSize {
-		if opt.human {
+	if !opt.noSize {
+		if !opt.noHuman {
 			meta = append(meta, humanizeBytes(info.Size()))
 		} else {
 			meta = append(meta, fmt.Sprintf("%d", info.Size()))
@@ -144,7 +151,7 @@ func doTree(root string, opt options) (stats, error) {
 	}
 
 	if len(meta) > 0 {
-		displayLink = fmt.Sprintf("%s [%s]", displayLink, strings.Join(meta, " "))
+		displayLink = fmt.Sprintf("%s %s", displayLink, strings.Join(meta, " "))
 	}
 
 	fmt.Println(displayLink)
@@ -348,9 +355,15 @@ func formatEntry(fullPath string, info fs.FileInfo, root string, isRootFile bool
 		display = p
 	}
 
-	displayLink := display
+	displayToColor := display
+	if opt.nerdFont {
+		icon := GetIcon(info.Name(), info)
+		displayToColor = icon + " " + display
+	}
+
+	displayLink := displayToColor
 	if opt.isTerminal {
-		displayLink = addColor(display, info, opt)
+		displayLink = addColor(displayToColor, info, opt)
 		displayLink = addHyperlink(displayLink, fullPath, opt)
 	}
 
@@ -364,8 +377,8 @@ func formatEntry(fullPath string, info fs.FileInfo, root string, isRootFile bool
 	if opt.showPerm {
 		meta = append(meta, modeString(info.Mode()))
 	}
-	if opt.showSize {
-		if opt.human {
+	if !opt.noSize {
+		if !opt.noHuman {
 			meta = append(meta, humanizeBytes(info.Size()))
 		} else {
 			meta = append(meta, fmt.Sprintf("%d", info.Size()))
@@ -373,31 +386,36 @@ func formatEntry(fullPath string, info fs.FileInfo, root string, isRootFile bool
 	}
 
 	if len(meta) > 0 {
-		return fmt.Sprintf("%s [%s]", displayLink, strings.Join(meta, " "))
+		return fmt.Sprintf("%s %s", displayLink, strings.Join(meta, " "))
 	}
 	return displayLink
 }
 
 func formatGroup(entry printEntry, opt options) string {
-	ext := entry.ext
-	if ext == "" {
-		ext = "no extension"
+	extName := entry.ext
+	if extName == "" {
+		extName = "no extension"
 	} else {
-		ext = "*" + ext
+		extName = "*" + extName
 	}
-	display := fmt.Sprintf("%d %s files", entry.count, ext)
+	display := fmt.Sprintf("%d %s files", entry.count, extName)
 
-	if opt.showSize {
+	if opt.nerdFont {
+		icon := GetExtIcon(entry.ext)
+		display = icon + " " + display
+	}
+
+	if !opt.noSize {
 		var sizeStr string
-		if opt.human {
+		if !opt.noHuman {
 			sizeStr = humanizeBytes(entry.size)
 		} else {
 			sizeStr = fmt.Sprintf("%d", entry.size)
 		}
-		display += fmt.Sprintf(" [%s]", sizeStr)
+		display += fmt.Sprintf(" %s", sizeStr)
 	}
 
-	if opt.isTerminal && opt.color {
+	if opt.isTerminal && !opt.noColor {
 		// Highlight grouped files distinctively
 		display = "\033[1;33m" + display + "\033[0m" // Bold Yellow
 	}
@@ -417,7 +435,7 @@ func addHyperlink(text, path string, opt options) string {
 }
 
 func addColor(text string, info fs.FileInfo, opt options) string {
-	if !opt.color || !opt.isTerminal {
+	if opt.noColor || !opt.isTerminal {
 		return text
 	}
 	mode := info.Mode()
