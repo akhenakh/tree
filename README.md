@@ -2,6 +2,8 @@
 
 A modern, fast implementation of the classic UNIX `tree` command written in Go, optimized for developers working in modern terminal environments and large codebases.
 
+![tree screenshot](./img/shot.png)
+
 ## How it differs from standard UNIX `tree`
 
 While this `tree` command supports standard features like directory traversal, depth limiting (`-L`), and permissions (`-p`), it introduces several quality-of-life improvements designed to keep your terminal output clean and actionable:
