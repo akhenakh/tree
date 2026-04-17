@@ -28,6 +28,7 @@ type options struct {
 	groupCount int
 	isTerminal bool
 	noReport   bool
+	noDirSize  bool
 }
 
 type stats struct {
@@ -46,29 +47,36 @@ type printEntry struct {
 	size     int64
 	info     fs.FileInfo
 	fullPath string
+	dirSize  int64 // Total size of directory contents
 }
 
 func main() {
+	cfg, err := loadConfig()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error loading config: %v\n", err)
+		os.Exit(1)
+	}
+
 	var opt options
 	var showHelp bool
 	var hiddenAlias bool
 
 	flag.BoolVar(&showHelp, "help", false, "Display this help message and exit")
-	flag.BoolVar(&opt.all, "a", false, "Show hidden files (overrides default hiding)")
+	flag.BoolVar(&opt.all, "a", cfg.All, "Show hidden files (overrides default hiding)")
 	flag.BoolVar(&hiddenAlias, "H", false, "Show hidden files (alias to -a)")
-	flag.BoolVar(&opt.dirsOnly, "d", false, "List directories only")
-	flag.IntVar(&opt.level, "L", -1, "Max display depth of the directory tree")
-	flag.BoolVar(&opt.fullPath, "f", false, "Print the full path prefix for each file")
-	flag.BoolVar(&opt.showPerm, "p", false, "Print the protections for each file")
-	flag.BoolVar(&opt.noSize, "ns", false, "Do not print the size in bytes of each file/dir")
-	flag.BoolVar(&opt.noHuman, "nh", false, "Print sizes in raw bytes instead of human readable form")
-	flag.BoolVar(&opt.noColor, "nc", false, "Disable colors")
-	flag.BoolVar(&opt.nerdFont, "n", false, "Use Nerd Fonts icons for files and directories")
-	flag.IntVar(&opt.groupCount, "g", 6, "Group files by extension if more than <n> files in a directory")
-	flag.BoolVar(&opt.dirsFirst, "dirsfirst", false, "List directories before files")
-	flag.BoolVar(&opt.noReport, "noreport", false, "Turn off file/directory count at end of tree listing")
+	flag.BoolVar(&opt.dirsOnly, "d", cfg.DirsOnly, "List directories only")
+	flag.IntVar(&opt.level, "L", cfg.Level, "Max display depth of the directory tree")
+	flag.BoolVar(&opt.fullPath, "f", cfg.FullPath, "Print the full path prefix for each file")
+	flag.BoolVar(&opt.showPerm, "p", cfg.ShowPerm, "Print the protections for each file")
+	flag.BoolVar(&opt.noSize, "ns", cfg.NoSize, "Do not print the size in bytes of each file/dir")
+	flag.BoolVar(&opt.noHuman, "nh", cfg.NoHuman, "Print sizes in raw bytes instead of human readable form")
+	flag.BoolVar(&opt.noColor, "nc", cfg.NoColor, "Disable colors")
+	flag.BoolVar(&opt.nerdFont, "n", cfg.NerdFont, "Use Nerd Fonts icons for files and directories")
+	flag.IntVar(&opt.groupCount, "g", cfg.GroupCount, "Group files by extension if more than <n> files in a directory")
+	flag.BoolVar(&opt.dirsFirst, "dirsfirst", cfg.DirsFirst, "List directories before files")
+	flag.BoolVar(&opt.noReport, "noreport", cfg.NoReport, "Turn off file/directory count at end of tree listing")
+	flag.BoolVar(&opt.noDirSize, "nodirsize", cfg.NoDirSize, "Do not display size for directories (only for files)")
 
-	// Custom Usage to format help cleanly
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: gotree [options] [directory...]\n\nOptions:\n")
 		flag.PrintDefaults()
@@ -84,6 +92,8 @@ func main() {
 	if hiddenAlias {
 		opt.all = true
 	}
+
+	mergeConfig(&opt, cfg)
 
 	// Check if stdout is a terminal
 	fileInfo, _ := os.Stdout.Stat()
@@ -143,10 +153,29 @@ func doTree(root string, opt options) (stats, error) {
 		meta = append(meta, modeString(info.Mode()))
 	}
 	if !opt.noSize {
-		if !opt.noHuman {
-			meta = append(meta, humanizeBytes(info.Size()))
+		if info.IsDir() {
+			if !opt.noDirSize {
+				dirSize := computeDirSize(root)
+				if !opt.noHuman {
+					if opt.isTerminal {
+						meta = append(meta, "↓ "+humanizeBytes(dirSize))
+					} else {
+						meta = append(meta, humanizeBytes(dirSize))
+					}
+				} else {
+					if opt.isTerminal {
+						meta = append(meta, fmt.Sprintf("↓ %d", dirSize))
+					} else {
+						meta = append(meta, fmt.Sprintf("%d", dirSize))
+					}
+				}
+			}
 		} else {
-			meta = append(meta, fmt.Sprintf("%d", info.Size()))
+			if !opt.noHuman {
+				meta = append(meta, humanizeBytes(info.Size()))
+			} else {
+				meta = append(meta, fmt.Sprintf("%d", info.Size()))
+			}
 		}
 	}
 
@@ -174,6 +203,24 @@ func doTree(root string, opt options) (stats, error) {
 
 	err = walkDir(root, "", 1, opt, &st, ignoreMatcher, gitRoot)
 	return st, err
+}
+
+// computeDirSize calculates the total size of files directly in the given directory
+// (not recursively into subdirectories)
+func computeDirSize(path string) int64 {
+	var totalSize int64
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return 0
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			if info, err := entry.Info(); err == nil {
+				totalSize += info.Size()
+			}
+		}
+	}
+	return totalSize
 }
 
 func walkDir(root, prefix string, depth int, opt options, st *stats, parentMatcher *gitignore.GitIgnore, gitRoot string) error {
@@ -217,11 +264,14 @@ func walkDir(root, prefix string, depth int, opt options, st *stats, parentMatch
 		if err != nil {
 			continue
 		}
+		fullPath := filepath.Join(root, d.Name())
+		dirSize := computeDirSize(fullPath)
 		dirItems = append(dirItems, printEntry{
 			isDir:    true,
 			name:     d.Name(),
 			info:     info,
-			fullPath: filepath.Join(root, d.Name()),
+			fullPath: fullPath,
+			dirSize:  dirSize,
 		})
 		st.dirs++
 	}
@@ -320,7 +370,7 @@ func walkDir(root, prefix string, depth int, opt options, st *stats, parentMatch
 			line := prefix + branch + formatGroup(item, opt)
 			fmt.Println(line)
 		} else {
-			line := prefix + branch + formatEntry(item.fullPath, item.info, root, false, opt)
+			line := prefix + branch + formatEntry(item.fullPath, item.info, root, false, opt, item.dirSize)
 			fmt.Println(line)
 
 			if item.isDir {
@@ -337,7 +387,7 @@ func walkDir(root, prefix string, depth int, opt options, st *stats, parentMatch
 
 // Formatting Utilities
 
-func formatEntry(fullPath string, info fs.FileInfo, root string, isRootFile bool, opt options) string {
+func formatEntry(fullPath string, info fs.FileInfo, root string, isRootFile bool, opt options, dirSize int64) string {
 	name := info.Name()
 	display := name
 
@@ -378,10 +428,29 @@ func formatEntry(fullPath string, info fs.FileInfo, root string, isRootFile bool
 		meta = append(meta, modeString(info.Mode()))
 	}
 	if !opt.noSize {
-		if !opt.noHuman {
-			meta = append(meta, humanizeBytes(info.Size()))
+		if info.IsDir() {
+			// For directories, show the total size of contents with down arrow
+			if !opt.noDirSize {
+				if !opt.noHuman {
+					if opt.isTerminal {
+						meta = append(meta, "↓ "+humanizeBytes(dirSize))
+					} else {
+						meta = append(meta, humanizeBytes(dirSize))
+					}
+				} else {
+					if opt.isTerminal {
+						meta = append(meta, fmt.Sprintf("↓ %d", dirSize))
+					} else {
+						meta = append(meta, fmt.Sprintf("%d", dirSize))
+					}
+				}
+			}
 		} else {
-			meta = append(meta, fmt.Sprintf("%d", info.Size()))
+			if !opt.noHuman {
+				meta = append(meta, humanizeBytes(info.Size()))
+			} else {
+				meta = append(meta, fmt.Sprintf("%d", info.Size()))
+			}
 		}
 	}
 
