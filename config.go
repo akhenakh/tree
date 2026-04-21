@@ -19,7 +19,7 @@ type config struct {
 	NoHuman    bool `env:"TREE_NO_HUMAN" yaml:"noHuman"`
 	NoColor    bool `env:"TREE_NO_COLOR" yaml:"noColor"`
 	NerdFont   bool `env:"TREE_NERD_FONT" yaml:"nerdFont"`
-	GroupCount int  `env:"TREE_GROUP_COUNT" yaml:"groupCount"`
+	GroupCount int       `env:"TREE_GROUP_COUNT" yaml:"groupCount" envDefault:"-1"`
 	NoReport   bool `env:"TREE_NO_REPORT" yaml:"noReport"`
 	NoDirSize  bool `env:"TREE_NO_DIR_SIZE" yaml:"noDirSize"`
 }
@@ -38,7 +38,7 @@ func getDefaultConfigPath() string {
 func loadConfig() (*config, error) {
 	cfg := &config{
 		Level:      -1,
-		GroupCount: 6,
+		GroupCount: -1,
 	}
 
 	configPath := getDefaultConfigPath()
@@ -86,7 +86,7 @@ func mergeConfig(opt *options, cfg *config) {
 	if !opt.nerdFont && cfg.NerdFont {
 		opt.nerdFont = true
 	}
-	if opt.groupCount == 6 && cfg.GroupCount != 6 {
+	if opt.groupCount == -1 && cfg.GroupCount != -1 {
 		opt.groupCount = cfg.GroupCount
 	}
 	if !opt.noReport && cfg.NoReport {

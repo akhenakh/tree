@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -72,7 +71,7 @@ func main() {
 	flag.BoolVar(&opt.noHuman, "nh", cfg.NoHuman, "Print sizes in raw bytes instead of human readable form")
 	flag.BoolVar(&opt.noColor, "nc", cfg.NoColor, "Disable colors")
 	flag.BoolVar(&opt.nerdFont, "n", cfg.NerdFont, "Use Nerd Fonts icons for files and directories")
-	flag.IntVar(&opt.groupCount, "g", cfg.GroupCount, "Group files by extension if more than <n> files in a directory")
+	flag.IntVar(&opt.groupCount, "g", -1, "Group files by extension if more than <n> files in a directory")
 	flag.BoolVar(&opt.dirsFirst, "dirsfirst", cfg.DirsFirst, "List directories before files")
 	flag.BoolVar(&opt.noReport, "noreport", cfg.NoReport, "Turn off file/directory count at end of tree listing")
 	flag.BoolVar(&opt.noDirSize, "nodirsize", cfg.NoDirSize, "Do not display size for directories (only for files)")
@@ -94,6 +93,10 @@ func main() {
 	}
 
 	mergeConfig(&opt, cfg)
+
+	if opt.groupCount == -1 {
+		opt.groupCount = 6
+	}
 
 	// Check if stdout is a terminal
 	fileInfo, _ := os.Stdout.Stat()
@@ -265,7 +268,10 @@ func walkDir(root, prefix string, depth int, opt options, st *stats, parentMatch
 			continue
 		}
 		fullPath := filepath.Join(root, d.Name())
-		dirSize := computeDirSize(fullPath)
+		var dirSize int64
+		if !opt.noSize && !opt.noDirSize {
+			dirSize = computeDirSize(fullPath)
+		}
 		dirItems = append(dirItems, printEntry{
 			isDir:    true,
 			name:     d.Name(),
@@ -625,33 +631,4 @@ func compileIgnores(dir string, gitRoot string) *gitignore.GitIgnore {
 	return matcher
 }
 
-func getIgnores(dir string, parentIgnores []string) []string {
-	var ignores []string
-	ignores = append(ignores, parentIgnores...)
 
-	f, err := os.Open(filepath.Join(dir, ".gitignore"))
-	if err == nil {
-		defer f.Close()
-		scanner := bufio.NewScanner(f)
-		for scanner.Scan() {
-			line := strings.TrimSpace(scanner.Text())
-			if line != "" && !strings.HasPrefix(line, "#") {
-				line = strings.TrimSuffix(line, "/")
-				ignores = append(ignores, line)
-			}
-		}
-	}
-	return ignores
-}
-
-func isIgnored(name string, ignores []string) bool {
-	for _, ig := range ignores {
-		if matched, _ := filepath.Match(ig, name); matched {
-			return true
-		}
-		if name == ig {
-			return true
-		}
-	}
-	return false
-}
