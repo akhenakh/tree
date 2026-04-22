@@ -14,20 +14,21 @@ import (
 
 // options holds CLI options.
 type options struct {
-	all        bool
-	dirsOnly   bool
-	level      int
-	dirsFirst  bool
-	fullPath   bool
-	showPerm   bool
-	noSize     bool
-	noHuman    bool
-	noColor    bool
-	nerdFont   bool
-	groupCount int
-	isTerminal bool
-	noReport   bool
-	noDirSize  bool
+	all           bool
+	dirsOnly      bool
+	level         int
+	dirsFirst     bool
+	fullPath      bool
+	showPerm      bool
+	noSize        bool
+	noHuman       bool
+	noColor       bool
+	nerdFont      bool
+	groupCount    int
+	isTerminal    bool
+	noReport      bool
+	noDirSize     bool
+	depthIndicator string
 }
 
 type stats struct {
@@ -75,6 +76,7 @@ func main() {
 	flag.BoolVar(&opt.dirsFirst, "dirsfirst", cfg.DirsFirst, "List directories before files")
 	flag.BoolVar(&opt.noReport, "noreport", cfg.NoReport, "Turn off file/directory count at end of tree listing")
 	flag.BoolVar(&opt.noDirSize, "nodirsize", cfg.NoDirSize, "Do not display size for directories (only for files)")
+	flag.StringVar(&opt.depthIndicator, "D", cfg.DepthIndicator, "Show depth indicator: 'number' or 'bar'")
 
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: gotree [options] [directory...]\n\nOptions:\n")
@@ -96,6 +98,11 @@ func main() {
 
 	if opt.groupCount == -1 {
 		opt.groupCount = 6
+	}
+
+	if err := validateDepthIndicator(opt.depthIndicator); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
 	}
 
 	// Check if stdout is a terminal
@@ -224,6 +231,36 @@ func computeDirSize(path string) int64 {
 		}
 	}
 	return totalSize
+}
+
+// depthIndicatorStr returns a depth indicator string based on the style and current depth.
+// Returns empty string if no style is configured.
+func depthIndicatorStr(depth int, style string) string {
+	switch style {
+	case "number":
+		return fmt.Sprintf("[%d] ", depth)
+	case "bar":
+		result := make([]rune, depth)
+		for i := range result {
+			result[i] = '▸'
+		}
+		return string(result) + " "
+	default:
+		return ""
+	}
+}
+
+// validateDepthIndicator checks if the given depth indicator style is valid.
+func validateDepthIndicator(style string) error {
+	if style == "" {
+		return nil
+	}
+	switch style {
+	case "number", "bar":
+		return nil
+	default:
+		return fmt.Errorf("invalid depth indicator style %q: must be 'number' or 'bar'", style)
+	}
 }
 
 func walkDir(root, prefix string, depth int, opt options, st *stats, parentMatcher *gitignore.GitIgnore, gitRoot string) error {
@@ -363,20 +400,21 @@ func walkDir(root, prefix string, depth int, opt options, st *stats, parentMatch
 		sort.Slice(allItems, func(i, j int) bool { return strings.ToLower(allItems[i].name) < strings.ToLower(allItems[j].name) })
 	}
 
+	depthInd := depthIndicatorStr(depth, opt.depthIndicator)
 	for i, item := range allItems {
 		last := i == len(allItems)-1
-		branch := "├── "
+		branch := "├──"
 		nextPrefix := prefix + "│   "
 		if last {
-			branch = "└── "
+			branch = "└──"
 			nextPrefix = prefix + "    "
 		}
 
 		if item.isGroup {
-			line := prefix + branch + formatGroup(item, opt)
+			line := prefix + branch + depthInd + " " + formatGroup(item, opt)
 			fmt.Println(line)
 		} else {
-			line := prefix + branch + formatEntry(item.fullPath, item.info, root, false, opt, item.dirSize)
+			line := prefix + branch + depthInd + " " + formatEntry(item.fullPath, item.info, root, false, opt, item.dirSize)
 			fmt.Println(line)
 
 			if item.isDir {

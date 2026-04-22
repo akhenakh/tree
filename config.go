@@ -9,19 +9,20 @@ import (
 )
 
 type config struct {
-	All        bool `env:"TREE_ALL" yaml:"all"`
-	DirsOnly   bool `env:"TREE_DIRS_ONLY" yaml:"dirsOnly"`
-	Level      int  `env:"TREE_LEVEL" yaml:"level"`
-	DirsFirst  bool `env:"TREE_DIRS_FIRST" yaml:"dirsFirst"`
-	FullPath   bool `env:"TREE_FULL_PATH" yaml:"fullPath"`
-	ShowPerm   bool `env:"TREE_SHOW_PERM" yaml:"showPerm"`
-	NoSize     bool `env:"TREE_NO_SIZE" yaml:"noSize"`
-	NoHuman    bool `env:"TREE_NO_HUMAN" yaml:"noHuman"`
-	NoColor    bool `env:"TREE_NO_COLOR" yaml:"noColor"`
-	NerdFont   bool `env:"TREE_NERD_FONT" yaml:"nerdFont"`
-	GroupCount int       `env:"TREE_GROUP_COUNT" yaml:"groupCount" envDefault:"-1"`
-	NoReport   bool `env:"TREE_NO_REPORT" yaml:"noReport"`
-	NoDirSize  bool `env:"TREE_NO_DIR_SIZE" yaml:"noDirSize"`
+	All            bool   `env:"TREE_ALL" yaml:"all"`
+	DirsOnly       bool   `env:"TREE_DIRS_ONLY" yaml:"dirsOnly"`
+	Level          int    `env:"TREE_LEVEL" yaml:"level"`
+	DirsFirst      bool   `env:"TREE_DIRS_FIRST" yaml:"dirsFirst"`
+	FullPath       bool   `env:"TREE_FULL_PATH" yaml:"fullPath"`
+	ShowPerm       bool   `env:"TREE_SHOW_PERM" yaml:"showPerm"`
+	NoSize         bool   `env:"TREE_NO_SIZE" yaml:"noSize"`
+	NoHuman        bool   `env:"TREE_NO_HUMAN" yaml:"noHuman"`
+	NoColor        bool   `env:"TREE_NO_COLOR" yaml:"noColor"`
+	NerdFont       bool   `env:"TREE_NERD_FONT" yaml:"nerdFont"`
+	GroupCount     int    `env:"TREE_GROUP_COUNT" yaml:"groupCount" envDefault:"-1"`
+	NoReport       bool   `env:"TREE_NO_REPORT" yaml:"noReport"`
+	NoDirSize      bool   `env:"TREE_NO_DIR_SIZE" yaml:"noDirSize"`
+	DepthIndicator string `env:"TREE_DEPTH_INDICATOR" yaml:"depthIndicator"`
 }
 
 func getDefaultConfigPath() string {
@@ -94,5 +95,8 @@ func mergeConfig(opt *options, cfg *config) {
 	}
 	if !opt.noDirSize && cfg.NoDirSize {
 		opt.noDirSize = true
+	}
+	if opt.depthIndicator == "" && cfg.DepthIndicator != "" {
+		opt.depthIndicator = cfg.DepthIndicator
 	}
 }
