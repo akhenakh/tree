@@ -55,6 +55,7 @@ tree
 * `-L <int>` : Limit the depth of the directory tree.
 * `-d` : List directories only.
 * `-t` : Sort by modification time, newest first.
+* `-P` : Use pager to display output (respects `$PAGER`, defaults to `less` with UTF-8 support).
 * `--nodirsize` : Do not display size for directories (files still show sizes).
 * `--help` : View all available flags.
 
@@ -124,6 +125,9 @@ noReport: false
 
 # Do not display size for directories (only for files)
 noDirSize: false
+
+# Use pager to display output
+pager: false
 ```
 
 ### Environment Variables
@@ -146,6 +150,7 @@ All config options can be set via environment variables:
 | `TREE_GROUP_COUNT` | File grouping threshold |
 | `TREE_NO_REPORT` | Disable count report |
 | `TREE_NO_DIR_SIZE` | Do not display size for directories |
+| `TREE_PAGER` | Use pager to display output |
 
 **Example:** Enable Nerd Font icons globally via environment:
 ```bash

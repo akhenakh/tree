@@ -24,6 +24,7 @@ type config struct {
 	NoReport       bool   `env:"TREE_NO_REPORT" yaml:"noReport"`
 	NoDirSize      bool   `env:"TREE_NO_DIR_SIZE" yaml:"noDirSize"`
 	DepthIndicator string `env:"TREE_DEPTH_INDICATOR" yaml:"depthIndicator"`
+	Pager          bool   `env:"TREE_PAGER" yaml:"pager"`
 }
 
 func getDefaultConfigPath() string {
@@ -102,5 +103,8 @@ func mergeConfig(opt *options, cfg *config) {
 	}
 	if opt.depthIndicator == "" && cfg.DepthIndicator != "" {
 		opt.depthIndicator = cfg.DepthIndicator
+	}
+	if !opt.pager && cfg.Pager {
+		opt.pager = true
 	}
 }

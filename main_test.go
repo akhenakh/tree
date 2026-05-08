@@ -249,6 +249,7 @@ func TestMergeConfig(t *testing.T) {
 		{"noDirSize from config", options{}, config{NoDirSize: true}, options{noDirSize: true}},
 		{"depthIndicator from config", options{depthIndicator: ""}, config{DepthIndicator: "number"}, options{depthIndicator: "number"}},
 		{"depthIndicator cli takes precedence", options{depthIndicator: "bar"}, config{DepthIndicator: "number"}, options{depthIndicator: "bar"}},
+		{"pager from config", options{}, config{Pager: true}, options{pager: true}},
 	}
 
 	for _, tc := range tests {

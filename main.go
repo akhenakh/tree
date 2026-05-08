@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -31,6 +32,7 @@ type options struct {
 	noReport       bool
 	noDirSize      bool
 	depthIndicator string
+	pager          bool
 }
 
 type stats struct {
@@ -80,6 +82,7 @@ func main() {
 	flag.BoolVar(&opt.noReport, "noreport", cfg.NoReport, "Turn off file/directory count at end of tree listing")
 	flag.BoolVar(&opt.noDirSize, "nodirsize", cfg.NoDirSize, "Do not display size for directories (only for files)")
 	flag.StringVar(&opt.depthIndicator, "D", cfg.DepthIndicator, "Show depth indicator: 'number' or 'bar'")
+	flag.BoolVar(&opt.pager, "P", cfg.Pager, "Use pager to display output")
 
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: gotree [options] [directory...]\n\nOptions:\n")
@@ -111,6 +114,37 @@ func main() {
 	// Check if stdout is a terminal
 	fileInfo, _ := os.Stdout.Stat()
 	opt.isTerminal = (fileInfo.Mode() & os.ModeCharDevice) != 0
+
+	// Set up pager if requested
+	if opt.pager && opt.isTerminal {
+		pagerCmd := os.Getenv("PAGER")
+		if pagerCmd == "" {
+			pagerCmd = "less"
+		}
+		r, w, err := os.Pipe()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+
+		cmd := exec.Command(pagerCmd)
+		cmd.Env = append(os.Environ(), "LESSCHARSET=utf-8")
+		cmd.Stdin = r
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+
+		if err := cmd.Start(); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+
+		os.Stdout = w
+
+		defer func() {
+			_ = w.Close()
+			_ = cmd.Wait()
+		}()
+	}
 
 	roots := flag.Args()
 	if len(roots) == 0 {
