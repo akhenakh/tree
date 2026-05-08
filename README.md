@@ -54,6 +54,7 @@ tree
 * `-a` or `-H` : Show hidden files (and bypass `.gitignore`).
 * `-L <int>` : Limit the depth of the directory tree.
 * `-d` : List directories only.
+* `-t` : Sort by modification time, newest first.
 * `--nodirsize` : Do not display size for directories (files still show sizes).
 * `--help` : View all available flags.
 
@@ -94,6 +95,9 @@ level: -1
 # List directories before files
 dirsFirst: false
 
+# Sort by modification time, newest first
+sortRecent: false
+
 # Print full path
 fullPath: false
 
@@ -132,6 +136,7 @@ All config options can be set via environment variables:
 | `TREE_DIRS_ONLY` | List directories only |
 | `TREE_LEVEL` | Max display depth |
 | `TREE_DIRS_FIRST` | List directories before files |
+| `TREE_SORT_RECENT` | Sort by modification time, newest first |
 | `TREE_FULL_PATH` | Print full path prefix |
 | `TREE_SHOW_PERM` | Print file permissions |
 | `TREE_NO_SIZE` | Hide file sizes |

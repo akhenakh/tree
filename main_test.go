@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"testing"
 	"time"
 )
@@ -235,6 +236,7 @@ func TestMergeConfig(t *testing.T) {
 		{"level from config", options{level: -1}, config{Level: 3}, options{level: 3}},
 		{"level cli takes precedence", options{level: 2}, config{Level: 3}, options{level: 2}},
 		{"dirsFirst from config", options{}, config{DirsFirst: true}, options{dirsFirst: true}},
+		{"sortRecent from config", options{}, config{SortRecent: true}, options{sortRecent: true}},
 		{"fullPath from config", options{}, config{FullPath: true}, options{fullPath: true}},
 		{"showPerm from config", options{}, config{ShowPerm: true}, options{showPerm: true}},
 		{"noSize from config", options{}, config{NoSize: true}, options{noSize: true}},
@@ -257,6 +259,42 @@ func TestMergeConfig(t *testing.T) {
 				t.Errorf("mergeConfig: got %+v, want %+v", opt, tc.expected)
 			}
 		})
+	}
+}
+
+func TestModTimeFor(t *testing.T) {
+	now := time.Now()
+	earlier := now.Add(-time.Hour)
+
+	tests := []struct {
+		name     string
+		entry    printEntry
+		expected time.Time
+	}{
+		{"with info", printEntry{info: &fakeFileInfo{modTime: now}}, now},
+		{"with nil info", printEntry{}, time.Time{}},
+		{"group entry", printEntry{isGroup: true, ext: ".go"}, time.Time{}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			result := modTimeFor(tc.entry)
+			if !result.Equal(tc.expected) {
+				t.Errorf("modTimeFor() = %v, want %v", result, tc.expected)
+			}
+		})
+	}
+
+	// Test sorting behavior: newest first
+	entries := []printEntry{
+		{info: &fakeFileInfo{name: "old", modTime: earlier}},
+		{info: &fakeFileInfo{name: "new", modTime: now}},
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].info.ModTime().After(entries[j].info.ModTime())
+	})
+	if entries[0].info.Name() != "new" {
+		t.Errorf("expected newest first, got %q", entries[0].info.Name())
 	}
 }
 
@@ -307,13 +345,14 @@ func TestComputeDirSize(t *testing.T) {
 }
 
 type fakeFileInfo struct {
-	name string
-	mode fs.FileMode
+	name    string
+	mode    fs.FileMode
+	modTime time.Time
 }
 
 func (f *fakeFileInfo) Name() string       { return f.name }
 func (f *fakeFileInfo) Size() int64        { return 0 }
 func (f *fakeFileInfo) Mode() fs.FileMode  { return f.mode }
-func (f *fakeFileInfo) ModTime() time.Time { return time.Time{} }
+func (f *fakeFileInfo) ModTime() time.Time { return f.modTime }
 func (f *fakeFileInfo) IsDir() bool        { return f.mode.IsDir() }
 func (f *fakeFileInfo) Sys() any           { return nil }

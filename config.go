@@ -13,6 +13,7 @@ type config struct {
 	DirsOnly       bool   `env:"TREE_DIRS_ONLY" yaml:"dirsOnly"`
 	Level          int    `env:"TREE_LEVEL" yaml:"level"`
 	DirsFirst      bool   `env:"TREE_DIRS_FIRST" yaml:"dirsFirst"`
+	SortRecent     bool   `env:"TREE_SORT_RECENT" yaml:"sortRecent"`
 	FullPath       bool   `env:"TREE_FULL_PATH" yaml:"fullPath"`
 	ShowPerm       bool   `env:"TREE_SHOW_PERM" yaml:"showPerm"`
 	NoSize         bool   `env:"TREE_NO_SIZE" yaml:"noSize"`
@@ -68,6 +69,9 @@ func mergeConfig(opt *options, cfg *config) {
 	}
 	if !opt.dirsFirst && cfg.DirsFirst {
 		opt.dirsFirst = true
+	}
+	if !opt.sortRecent && cfg.SortRecent {
+		opt.sortRecent = true
 	}
 	if !opt.fullPath && cfg.FullPath {
 		opt.fullPath = true

@@ -8,26 +8,28 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	gitignore "github.com/sabhiram/go-gitignore"
 )
 
 // options holds CLI options.
 type options struct {
-	all           bool
-	dirsOnly      bool
-	level         int
-	dirsFirst     bool
-	fullPath      bool
-	showPerm      bool
-	noSize        bool
-	noHuman       bool
-	noColor       bool
-	nerdFont      bool
-	groupCount    int
-	isTerminal    bool
-	noReport      bool
-	noDirSize     bool
+	all            bool
+	dirsOnly       bool
+	level          int
+	dirsFirst      bool
+	sortRecent     bool
+	fullPath       bool
+	showPerm       bool
+	noSize         bool
+	noHuman        bool
+	noColor        bool
+	nerdFont       bool
+	groupCount     int
+	isTerminal     bool
+	noReport       bool
+	noDirSize      bool
 	depthIndicator string
 }
 
@@ -74,6 +76,7 @@ func main() {
 	flag.BoolVar(&opt.nerdFont, "n", cfg.NerdFont, "Use Nerd Fonts icons for files and directories")
 	flag.IntVar(&opt.groupCount, "g", -1, "Group files by extension if more than <n> files in a directory")
 	flag.BoolVar(&opt.dirsFirst, "dirsfirst", cfg.DirsFirst, "List directories before files")
+	flag.BoolVar(&opt.sortRecent, "t", cfg.SortRecent, "Sort by modification time, newest first")
 	flag.BoolVar(&opt.noReport, "noreport", cfg.NoReport, "Turn off file/directory count at end of tree listing")
 	flag.BoolVar(&opt.noDirSize, "nodirsize", cfg.NoDirSize, "Do not display size for directories (only for files)")
 	flag.StringVar(&opt.depthIndicator, "D", cfg.DepthIndicator, "Show depth indicator: 'number' or 'bar'")
@@ -388,8 +391,25 @@ func walkDir(root, prefix string, depth int, opt options, st *stats, parentMatch
 	}
 
 	var allItems []printEntry
-	// Sort Output respecting `dirsFirst`
-	if opt.dirsFirst {
+	// Sort Output respecting `dirsFirst` and `sortRecent`
+	if opt.sortRecent {
+		if opt.dirsFirst {
+			sort.Slice(dirItems, func(i, j int) bool {
+				return dirItems[i].info.ModTime().After(dirItems[j].info.ModTime())
+			})
+			sort.Slice(fileItems, func(i, j int) bool {
+				return modTimeFor(fileItems[i]).After(modTimeFor(fileItems[j]))
+			})
+			allItems = append(allItems, dirItems...)
+			allItems = append(allItems, fileItems...)
+		} else {
+			allItems = append(allItems, dirItems...)
+			allItems = append(allItems, fileItems...)
+			sort.Slice(allItems, func(i, j int) bool {
+				return modTimeFor(allItems[i]).After(modTimeFor(allItems[j]))
+			})
+		}
+	} else if opt.dirsFirst {
 		sort.Slice(dirItems, func(i, j int) bool { return strings.ToLower(dirItems[i].name) < strings.ToLower(dirItems[j].name) })
 		sort.Slice(fileItems, func(i, j int) bool { return strings.ToLower(fileItems[i].name) < strings.ToLower(fileItems[j].name) })
 		allItems = append(allItems, dirItems...)
@@ -430,6 +450,13 @@ func walkDir(root, prefix string, depth int, opt options, st *stats, parentMatch
 }
 
 // Formatting Utilities
+
+func modTimeFor(e printEntry) time.Time {
+	if e.info != nil {
+		return e.info.ModTime()
+	}
+	return time.Time{}
+}
 
 func formatEntry(fullPath string, info fs.FileInfo, root string, isRootFile bool, opt options, dirSize int64) string {
 	name := info.Name()
