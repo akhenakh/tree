@@ -21,6 +21,7 @@ type options struct {
 	level          int
 	dirsFirst      bool
 	sortRecent     bool
+	reverse        bool
 	fullPath       bool
 	showPerm       bool
 	noSize         bool
@@ -79,6 +80,7 @@ func main() {
 	flag.IntVar(&opt.groupCount, "g", -1, "Group files by extension if more than <n> files in a directory")
 	flag.BoolVar(&opt.dirsFirst, "dirsfirst", cfg.DirsFirst, "List directories before files")
 	flag.BoolVar(&opt.sortRecent, "t", cfg.SortRecent, "Sort by modification time, newest first")
+	flag.BoolVar(&opt.reverse, "r", cfg.Reverse, "Reverse the sort order")
 	flag.BoolVar(&opt.noReport, "noreport", cfg.NoReport, "Turn off file/directory count at end of tree listing")
 	flag.BoolVar(&opt.noDirSize, "nodirsize", cfg.NoDirSize, "Do not display size for directories (only for files)")
 	flag.StringVar(&opt.depthIndicator, "D", cfg.DepthIndicator, "Show depth indicator: 'number' or 'bar'")
@@ -425,14 +427,26 @@ func walkDir(root, prefix string, depth int, opt options, st *stats, parentMatch
 	}
 
 	var allItems []printEntry
-	// Sort Output respecting `dirsFirst` and `sortRecent`
+	// Sort Output respecting `dirsFirst`, `sortRecent`, and `reverse`
+	nameLess := func(a, b string) bool {
+		if opt.reverse {
+			return strings.ToLower(a) > strings.ToLower(b)
+		}
+		return strings.ToLower(a) < strings.ToLower(b)
+	}
+	modTimeLess := func(a, b time.Time) bool {
+		if opt.reverse {
+			return a.Before(b)
+		}
+		return a.After(b)
+	}
 	if opt.sortRecent {
 		if opt.dirsFirst {
 			sort.Slice(dirItems, func(i, j int) bool {
-				return dirItems[i].info.ModTime().After(dirItems[j].info.ModTime())
+				return modTimeLess(dirItems[i].info.ModTime(), dirItems[j].info.ModTime())
 			})
 			sort.Slice(fileItems, func(i, j int) bool {
-				return modTimeFor(fileItems[i]).After(modTimeFor(fileItems[j]))
+				return modTimeLess(modTimeFor(fileItems[i]), modTimeFor(fileItems[j]))
 			})
 			allItems = append(allItems, dirItems...)
 			allItems = append(allItems, fileItems...)
@@ -440,18 +454,18 @@ func walkDir(root, prefix string, depth int, opt options, st *stats, parentMatch
 			allItems = append(allItems, dirItems...)
 			allItems = append(allItems, fileItems...)
 			sort.Slice(allItems, func(i, j int) bool {
-				return modTimeFor(allItems[i]).After(modTimeFor(allItems[j]))
+				return modTimeLess(modTimeFor(allItems[i]), modTimeFor(allItems[j]))
 			})
 		}
 	} else if opt.dirsFirst {
-		sort.Slice(dirItems, func(i, j int) bool { return strings.ToLower(dirItems[i].name) < strings.ToLower(dirItems[j].name) })
-		sort.Slice(fileItems, func(i, j int) bool { return strings.ToLower(fileItems[i].name) < strings.ToLower(fileItems[j].name) })
+		sort.Slice(dirItems, func(i, j int) bool { return nameLess(dirItems[i].name, dirItems[j].name) })
+		sort.Slice(fileItems, func(i, j int) bool { return nameLess(fileItems[i].name, fileItems[j].name) })
 		allItems = append(allItems, dirItems...)
 		allItems = append(allItems, fileItems...)
 	} else {
 		allItems = append(allItems, dirItems...)
 		allItems = append(allItems, fileItems...)
-		sort.Slice(allItems, func(i, j int) bool { return strings.ToLower(allItems[i].name) < strings.ToLower(allItems[j].name) })
+		sort.Slice(allItems, func(i, j int) bool { return nameLess(allItems[i].name, allItems[j].name) })
 	}
 
 	depthInd := depthIndicatorStr(depth, opt.depthIndicator)

@@ -250,6 +250,7 @@ func TestMergeConfig(t *testing.T) {
 		{"depthIndicator from config", options{depthIndicator: ""}, config{DepthIndicator: "number"}, options{depthIndicator: "number"}},
 		{"depthIndicator cli takes precedence", options{depthIndicator: "bar"}, config{DepthIndicator: "number"}, options{depthIndicator: "bar"}},
 		{"pager from config", options{}, config{Pager: true}, options{pager: true}},
+		{"reverse from config", options{}, config{Reverse: true}, options{reverse: true}},
 	}
 
 	for _, tc := range tests {
